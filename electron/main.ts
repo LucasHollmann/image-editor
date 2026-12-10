@@ -1,6 +1,15 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu } from "electron";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+
+const imageMimeTypes: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  bmp: "image/bmp",
+  webp: "image/webp",
+};
 
 ipcMain.handle(
   "image:save-png",
@@ -36,12 +45,42 @@ ipcMain.handle(
   },
 );
 
+ipcMain.handle(
+  "image:open",
+  async (event): Promise<{ canceled: boolean; dataUrl?: string; name?: string }> => {
+    const ownerWindow = BrowserWindow.fromWebContents(event.sender);
+    const options: Electron.OpenDialogOptions = {
+      title: "Importar imagem",
+      filters: [{ name: "Imagens", extensions: ["png", "jpg", "jpeg", "gif", "bmp", "webp"] }],
+      properties: ["openFile"],
+    };
+    const result = ownerWindow
+      ? await dialog.showOpenDialog(ownerWindow, options)
+      : await dialog.showOpenDialog(options);
+
+    if (result.canceled || result.filePaths.length === 0) return { canceled: true };
+
+    const filePath = result.filePaths[0];
+    const extension = path.extname(filePath).toLowerCase().replace(".", "");
+    const mime = imageMimeTypes[extension] ?? "application/octet-stream";
+    const buffer = await readFile(filePath);
+    const dataUrl = `data:${mime};base64,${buffer.toString("base64")}`;
+    return { canceled: false, dataUrl, name: path.basename(filePath, path.extname(filePath)) };
+  },
+);
+
 const createApplicationMenu = (): void => {
   const fileMenu: Electron.MenuItemConstructorOptions[] = [
     {
       label: "Novo canvas",
       accelerator: "CmdOrCtrl+N",
       click: () => BrowserWindow.getFocusedWindow()?.webContents.send("menu:action", "new-canvas"),
+    },
+    { type: "separator" },
+    {
+      label: "Importar imagem...",
+      accelerator: "CmdOrCtrl+O",
+      click: () => BrowserWindow.getFocusedWindow()?.webContents.send("menu:action", "import-image"),
     },
     { type: "separator" },
     {
